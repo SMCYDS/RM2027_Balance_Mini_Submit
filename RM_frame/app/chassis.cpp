@@ -10,19 +10,22 @@
  */
 
 #include "app/chassis.h"
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+
 #include "base/common/math.h"
 
-#include <cmath>
-
-WBRChassis::WBRChassis(Motor* wml, Motor* wmr, Motor* jml1, Motor* jml2,
-                       Motor* jmr1, Motor* jmr2, IMU* chassis_imu)
-  : wml_(wml),
-    wmr_(wmr),
-    jml1_(jml1),
-    jml2_(jml2),
-    jmr1_(jmr1),
-    jmr2_(jmr2),
-    imu_(chassis_imu) {
+WBRChassis::WBRChassis(
+    Motor* wml, Motor* wmr, Motor* jml1, Motor* jml2, Motor* jmr1, Motor* jmr2, IMU* chassis_imu)
+    : wml_(wml),
+      wmr_(wmr),
+      jml1_(jml1),
+      jml2_(jml2),
+      jmr1_(jmr1),
+      jmr2_(jmr2),
+      imu_(chassis_imu) {
   jump_controller_.stage = JumpController_t::JumpStage_e::FINISH;
 }
 
@@ -48,9 +51,8 @@ void WBRChassis::handle(void) {
   handleRef();
   // 控制器
   // 停止状态，条件：STOP模式/开机等待IMU校准/等待轮电机反馈
-  if (mode_ == WBRChassis::STOP || HAL_GetTick() < 4e3 ||
-      !wml_->connect_.check() || !wmr_->connect_.check() ||
-      !jml1_->connect_.check() || !jml2_->connect_.check() ||
+  if (mode_ == WBRChassis::STOP || HAL_GetTick() < 4e3 || !wml_->connect_.check() ||
+      !wmr_->connect_.check() || !jml1_->connect_.check() || !jml2_->connect_.check() ||
       !jmr1_->connect_.check() || !jmr2_->connect_.check()) {
     // 轮电机降速后断电，关节电机断电
     stopController();
@@ -61,8 +63,8 @@ void WBRChassis::handle(void) {
   }
   // WBR控制(DIRECT/FOLLOW/GYRO/JUMP)
   else {
-    WBRController(); // 控制器
-    predictor(); // 状态预测器
+    WBRController();  // 控制器
+    predictor();      // 状态预测器
   }
 }
 
@@ -107,10 +109,9 @@ void WBRChassis::locomotionController(void) {
   // 状态反馈矩阵K(ll,lr)
   for (int i = 0; i < 4; i++) {
     for (int j = 0; j < 10; j++) {
-      locomotion_controller_.K[i][j] =
-          locomotion_controller_.KK1[i][j] +
-          locomotion_controller_.KK2[i][j] * fdb_.ll +
-          locomotion_controller_.KK3[i][j] * fdb_.lr;
+      locomotion_controller_.K[i][j] = locomotion_controller_.KK1[i][j] +
+                                       locomotion_controller_.KK2[i][j] * fdb_.ll +
+                                       locomotion_controller_.KK3[i][j] * fdb_.lr;
     }
   }
 
@@ -127,20 +128,16 @@ void WBRChassis::locomotionController(void) {
   if (jump_controller_.stage == JumpController_t::JumpStage_e::FINISH) {
     // 正常行驶
     locomotion_controller_.model_adapt.T_lwl =
-        locomotion_controller_.model_adapt.k *
-        (predictor_.theta_wl_D1_hat - sensor_.theta_wl_D1);
+        locomotion_controller_.model_adapt.k * (predictor_.theta_wl_D1_hat - sensor_.theta_wl_D1);
     locomotion_controller_.model_adapt.T_lwr =
-        locomotion_controller_.model_adapt.k *
-        (predictor_.theta_wr_D1_hat - sensor_.theta_wr_D1);
+        locomotion_controller_.model_adapt.k * (predictor_.theta_wr_D1_hat - sensor_.theta_wr_D1);
   } else {
     // 跳跃中轮离地降速
   }
 
   // 腿部力矩：运动控制器 + 自适应
-  u_.T_lwl = locomotion_controller_.u[0] +
-             locomotion_controller_.model_adapt.T_lwl;
-  u_.T_lwr = locomotion_controller_.u[1] +
-             locomotion_controller_.model_adapt.T_lwr;
+  u_.T_lwl = locomotion_controller_.u[0] + locomotion_controller_.model_adapt.T_lwl;
+  u_.T_lwr = locomotion_controller_.u[1] + locomotion_controller_.model_adapt.T_lwr;
   u_.T_bll = locomotion_controller_.u[2];
   u_.T_blr = locomotion_controller_.u[3];
 }
@@ -149,21 +146,17 @@ void WBRChassis::locomotionController(void) {
 void WBRChassis::legController(void) {
   // TODO 腿部控制器设计
 
-  u_.F_bll =;
-  u_.F_blr =;
+  u_.F_bll = ;
+  u_.F_blr = ;
 }
 
 // 关节控制器
 void WBRChassis::jointController(void) {
   // 腿部关节力矩映射
-  u_.T_jl1 =
-      observer_.Jl.JT[0][0] * u_.F_bll + observer_.Jl.JT[0][1] * u_.T_bll;
-  u_.T_jl2 =
-      observer_.Jl.JT[1][0] * u_.F_bll + observer_.Jl.JT[1][1] * u_.T_bll;
-  u_.T_jr1 =
-      observer_.Jr.JT[0][0] * u_.F_blr + observer_.Jr.JT[0][1] * u_.T_blr;
-  u_.T_jr2 =
-      observer_.Jr.JT[1][0] * u_.F_blr + observer_.Jr.JT[1][1] * u_.T_blr;
+  u_.T_jl1 = observer_.Jl.JT[0][0] * u_.F_bll + observer_.Jl.JT[0][1] * u_.T_bll;
+  u_.T_jl2 = observer_.Jl.JT[1][0] * u_.F_bll + observer_.Jl.JT[1][1] * u_.T_bll;
+  u_.T_jr1 = observer_.Jr.JT[0][0] * u_.F_blr + observer_.Jr.JT[0][1] * u_.T_blr;
+  u_.T_jr2 = observer_.Jr.JT[1][0] * u_.F_blr + observer_.Jr.JT[1][1] * u_.T_blr;
 }
 
 // 获取传感器数据(单位: rad, rad/s)
@@ -174,20 +167,16 @@ void WBRChassis::sensor(void) {
   sensor_.theta_wr_D1 = math::dps2radps(wmr_->realSpeed());
   const float joint_angle_l1 =
       param_.joint_reference_angle_deg +
-      (jml1_->motor_data_.ecd_angle - param_.joint_encoder_offset_deg[0]) /
-      jml1_->ratio_;
+      (jml1_->motor_data_.ecd_angle - param_.joint_encoder_offset_deg[0]) / jml1_->ratio_;
   const float joint_angle_l2 =
       param_.joint_reference_angle_deg +
-      (jml2_->motor_data_.ecd_angle - param_.joint_encoder_offset_deg[1]) /
-      jml2_->ratio_;
+      (jml2_->motor_data_.ecd_angle - param_.joint_encoder_offset_deg[1]) / jml2_->ratio_;
   const float joint_angle_r1 =
       param_.joint_reference_angle_deg +
-      (jmr1_->motor_data_.ecd_angle - param_.joint_encoder_offset_deg[2]) /
-      jmr1_->ratio_;
+      (jmr1_->motor_data_.ecd_angle - param_.joint_encoder_offset_deg[2]) / jmr1_->ratio_;
   const float joint_angle_r2 =
       param_.joint_reference_angle_deg +
-      (jmr2_->motor_data_.ecd_angle - param_.joint_encoder_offset_deg[3]) /
-      jmr2_->ratio_;
+      (jmr2_->motor_data_.ecd_angle - param_.joint_encoder_offset_deg[3]) / jmr2_->ratio_;
   sensor_.theta_bjl1 = math::deg2rad(math::loopLimit(joint_angle_l1, 0.f, 360.f));
   sensor_.theta_bjl1_D1 = math::dps2radps(jml1_->realSpeed());
   sensor_.theta_bjl2 = math::deg2rad(math::loopLimit(joint_angle_l2, 0.f, 360.f));
@@ -215,28 +204,25 @@ void WBRChassis::observer(void) {
   qll.phi2 = sensor_.theta_bjl2;
   qlr.phi1 = sensor_.theta_bjr1;
   qlr.phi2 = sensor_.theta_bjr2;
-  observer_.ll =
-      leg_model_.legFkine(qll, param_.l_1a, param_.l_1u, param_.l_2a,
-                          param_.l_2u, leg_model_.k_xe, leg_model_.k_ye);
-  observer_.lr =
-      leg_model_.legFkine(qlr, param_.l_1a, param_.l_1u, param_.l_2a,
-                          param_.l_2u, leg_model_.k_xe, leg_model_.k_ye);
+  observer_.ll = leg_model_.legFkine(qll, param_.l_1a, param_.l_1u, param_.l_2a, param_.l_2u,
+                                     leg_model_.k_xe, leg_model_.k_ye);
+  observer_.lr = leg_model_.legFkine(qlr, param_.l_1a, param_.l_1u, param_.l_2a, param_.l_2u,
+                                     leg_model_.k_xe, leg_model_.k_ye);
   observer_.Jl = leg_model_.legJacob(observer_.ll, param_.l_1u, param_.l_2u);
   observer_.Jr = leg_model_.legJacob(observer_.lr, param_.l_1u, param_.l_2u);
-  observer_.ll.p_D1.l_D1 = observer_.Jl.J[0][0] * sensor_.theta_bjl1_D1 +
-                           observer_.Jl.J[0][1] * sensor_.theta_bjl2_D1;
-  observer_.ll.p_D1.theta_D1 = observer_.Jl.J[1][0] * sensor_.theta_bjl1_D1 +
-                               observer_.Jl.J[1][1] * sensor_.theta_bjl2_D1;
-  observer_.lr.p_D1.l_D1 = observer_.Jr.J[0][0] * sensor_.theta_bjr1_D1 +
-                           observer_.Jr.J[0][1] * sensor_.theta_bjr2_D1;
-  observer_.lr.p_D1.theta_D1 = observer_.Jr.J[1][0] * sensor_.theta_bjr1_D1 +
-                               observer_.Jr.J[1][1] * sensor_.theta_bjr2_D1;
+  //雅可比矩阵映射角速度到极坐标速度
+  observer_.ll.p_D1.l_D1 =
+      observer_.Jl.J[0][0] * sensor_.theta_bjl1_D1 + observer_.Jl.J[0][1] * sensor_.theta_bjl2_D1;
+  observer_.ll.p_D1.theta_D1 =
+      observer_.Jl.J[1][0] * sensor_.theta_bjl1_D1 + observer_.Jl.J[1][1] * sensor_.theta_bjl2_D1;
+  observer_.lr.p_D1.l_D1 =
+      observer_.Jr.J[0][0] * sensor_.theta_bjr1_D1 + observer_.Jr.J[0][1] * sensor_.theta_bjr2_D1;
+  observer_.lr.p_D1.theta_D1 =
+      observer_.Jr.J[1][0] * sensor_.theta_bjr1_D1 + observer_.Jr.J[1][1] * sensor_.theta_bjr2_D1;
 
   // 地面支持力估计
-  observer_.ll_D2 = observer_.ll_D2_filter.update(observer_.ll.p_D1.l_D1 -
-                                                  observer_.last_ll_D1);
-  observer_.lr_D2 = observer_.lr_D2_filter.update(observer_.lr.p_D1.l_D1 -
-                                                  observer_.last_lr_D1);
+  observer_.ll_D2 = observer_.ll_D2_filter.update(observer_.ll.p_D1.l_D1 - observer_.last_ll_D1);
+  observer_.lr_D2 = observer_.lr_D2_filter.update(observer_.lr.p_D1.l_D1 - observer_.last_lr_D1);
   observer_.last_ll_D1 = observer_.ll.p_D1.l_D1;
   observer_.last_lr_D1 = observer_.lr.p_D1.l_D1;
 
@@ -282,17 +268,17 @@ void WBRChassis::predictor(void) {
   float ll2 = fdb_.ll * fdb_.ll;
   float lr2 = fdb_.lr * fdb_.lr;
   float lllr = fdb_.ll * fdb_.lr;
+  //根据腿长拟合得到对应的AB
   for (int i = 0; i < 5; i++) {
     for (int j = 0; j < 3; j++) {
-      model_.A[i * 2 + 1][j * 2 + 4] =
-          model_.KA1[i][j] + model_.KA2[i][j] * ll + model_.KA3[i][j] * ll2 +
-          model_.KA4[i][j] * lr + model_.KA5[i][j] * lr2 +
-          model_.KA6[i][j] * lllr;
+      model_.A[i * 2 + 1][j * 2 + 4] = model_.KA1[i][j] + model_.KA2[i][j] * ll +
+                                       model_.KA3[i][j] * ll2 + model_.KA4[i][j] * lr +
+                                       model_.KA5[i][j] * lr2 + model_.KA6[i][j] * lllr;
     }
     for (int k = 0; k < 4; k++) {
-      model_.B[i * 2 + 1][k] = model_.KB1[i][k] + model_.KB2[i][k] * ll +
-                               model_.KB3[i][k] * ll2 + model_.KB4[i][k] * lr +
-                               model_.KB5[i][k] * lr2 + model_.KB6[i][k] * lllr;
+      model_.B[i * 2 + 1][k] = model_.KB1[i][k] + model_.KB2[i][k] * ll + model_.KB3[i][k] * ll2 +
+                               model_.KB4[i][k] * lr + model_.KB5[i][k] * lr2 +
+                               model_.KB6[i][k] * lllr;
     }
   }
   // 状态预测
@@ -332,9 +318,15 @@ void WBRChassis::handleRef(void) {
   // TODO reference处理（限幅，限变化幅度）
 
   ref_.xd[0] = ref_.sd;
-  ref_.xd[1] = ref_.sd_D1;
+  ref_.xd[1] = std::clamp(ref_.sd_D1,-ref_.sd_D1_max,ref_.sd_D1_max);
   ref_.xd[2] = ref_.phid;
-  ref_.xd[3] = ref_.phid_D1;
+  ref_.xd[3] = std::clamp(ref_.phid_D1,-ref_.wz_max,ref_.wz_max);
+  ref_.xd[4] = 0;
+  ref_.xd[5] = 0;
+  ref_.xd[6] = 0;
+  ref_.xd[7] = 0;
+  ref_.xd[8] = 0;
+  ref_.xd[9] = 0;
 }
 
 void WBRChassis::crawlController(void) {
@@ -395,20 +387,43 @@ void WBRChassis::jumpController(void) {
   // u_.F_blr =;
 }
 
-WBRChassis::LegState_t WBRChassis::LegModel_t::legFkine(
-    LegState::q_t q, const float& l_1a, const float& l_1u, const float& l_2a,
-    const float& l_2u, const float k_xe[6], const float k_ye[6]) {
-  WBRChassis::LegState_t state;
-
-  // TODO 腿部正运动学解算
+WBRChassis::LegState_t WBRChassis::LegModel_t::legFkine(LegState::q_t q,
+                                                        const float& l_1a,
+                                                        const float& l_1u,
+                                                        const float& l_2a,
+                                                        const float& l_2u,
+                                                        const float k_xe[6],
+                                                        const float k_ye[6]) {
+  WBRChassis::LegState_t state{};
+  // DONE 腿部正运动学解算
+  float p1 = q.phi1, p2 = q.phi2;
+  //角度
+  state.q.phi1 = p1, state.q.phi2 = p2;
+  //膝关节
+  state.x1 = l_1a - l_1u * cosf(q.phi1);
+  state.y1 = l_1u * sinf(q.phi1);
+  state.x2 = l_2a - l_2u * cosf(q.phi2);
+  state.y2 = l_2u * sinf(q.phi2);
+  //位置
+  state.xe = k_xe[0] + k_xe[1] * p1 + k_xe[2] * p2 + k_xe[3] * p1 * p1 + k_xe[4] * p2 * p2 +
+             k_xe[5] * p1 * p2;
+  state.ye = k_ye[0] + k_ye[1] * p1 + k_ye[2] * p2 + k_ye[3] * p1 * p1 + k_ye[4] * p2 * p2 +
+             k_ye[5] * p1 * p2;
+  //等效腿
+  state.p.l = sqrtf(state.xe * state.xe + state.ye * state.ye);
+  state.p.theta = atan2f(state.xe, state.ye);
 
   return state;
 }
 
 // 腿部逆运动学
-WBRChassis::LegState::q_t WBRChassis::LegModel_t::legIkine(
-    LegState::p_t p, const float& l_1a, const float& l_1u, const float& l_1d,
-    const float& l_2a, const float& l_2u, const float& l_2d) {
+WBRChassis::LegState::q_t WBRChassis::LegModel_t::legIkine(LegState::p_t p,
+                                                           const float& l_1a,
+                                                           const float& l_1u,
+                                                           const float& l_1d,
+                                                           const float& l_2a,
+                                                           const float& l_2u,
+                                                           const float& l_2d) {
   WBRChassis::LegState::q_t q;
 
   float l = p.l;
@@ -441,18 +456,21 @@ WBRChassis::LegJacob_t WBRChassis::LegModel_t::legJacob(LegState_t state,
   float x2 = state.x2;
   float y2 = state.y2;
 
-  // TODO 雅可比矩阵计算
+  float d1 = l_1u * (-(xe + x1) * sin(phi1) + (ye - y1) * cos(phi1));
+  float d2 = l_2u * ((xe - x2) * sinf(phi2) + (ye - y2) * cosf(phi2));
 
-  jacob.invJ[0][0] =;
-  jacob.invJ[0][1] =;
-  jacob.invJ[1][0] =;
-  jacob.invJ[1][1] =;
+  // DONE 雅可比矩阵计算
+  jacob.invJ[0][0] = ((xe + x1) * sinf(theta) + (ye - y1) * cosf(theta)) / d1;
+  jacob.invJ[0][1] = l * ((xe + x1) * cosf(theta) - (ye - y1) * sinf(theta)) / d1;
+  jacob.invJ[1][0] = ((xe - x2) * sinf(theta) + (ye - y2) * cosf(theta)) / d2;
+  jacob.invJ[1][1] = l * ((xe - x2) * cosf(theta) - (ye - y2) * sinf(theta)) / d2;
 
-  jacob.J[0][0] =;
-  jacob.J[0][1] =;
-  jacob.J[1][0] =;
-  jacob.J[1][1] =;
-
+  float det = jacob.invJ[0][0] * jacob.invJ[1][1] -jacob.invJ[0][1] * jacob.invJ[1][0];
+  jacob.J[0][0] = jacob.invJ[1][1]/det;
+  jacob.J[0][1] = -jacob.invJ[0][1]/det;
+  jacob.J[1][0] = -jacob.invJ[1][0]/det;
+  jacob.J[1][1] = jacob.invJ[0][0]/det;
+  //转置
   jacob.JT[0][0] = jacob.J[0][0];
   jacob.JT[0][1] = jacob.J[1][0];
   jacob.JT[1][0] = jacob.J[0][1];
@@ -472,6 +490,6 @@ void WBRChassis::Tof_t::handle(void) {
   if (!tof_connect.check()) {
     tof_data.dis = 10;
     tof_data.dis_status = 0;
-    acquire_lap = 6000e3; // 相当于不再读取
+    acquire_lap = 6000e3;  // 相当于不再读取
   }
 }
