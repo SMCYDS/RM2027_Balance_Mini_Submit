@@ -328,9 +328,15 @@ void WBRChassis::predictor(void) {
 void WBRChassis::handleRef(void) {
   // 目标状态处理
   // DONE reference处理（限幅，限变化幅度）
+  // 注：要求AI辅助检查自写代码之后发现有以下问题：(1)sd未累加 (2)l的限幅有误 现已修改
+
+  ref_.sd_D1 = std::clamp(
+    ref_.sd_D1, -ref_.sd_D1_max, ref_.sd_D1_max);
+  ref_.sd += ref_.sd_D1 * ref_.dt;
+  // 随后限制 ref_.sd 与 fdb_.s 的偏差
 
   ref_.xd[0] = ref_.sd;
-  ref_.xd[1] = std::clamp(ref_.sd_D1, -ref_.sd_D1_max, ref_.sd_D1_max);
+  ref_.xd[1] = ref_.sd_D1;
   ref_.xd[2] = ref_.phid;
   ref_.xd[3] = std::clamp(ref_.phid_D1, -ref_.wz_max, ref_.wz_max);
   ref_.xd[4] = 0;
@@ -340,8 +346,9 @@ void WBRChassis::handleRef(void) {
   ref_.xd[8] = 0;
   ref_.xd[9] = 0;
 
-  ref_.l = std::clamp(ref_.l+ref_.l_extra, ref_.l_min, l_max);
-  ref_.ld = ref_.l;
+  float l_min = param_.l_1d-param_.l_1u+ref_.limit_l_delta;
+  ref_.l = std::clamp(ref_.l, l_min, ref_.l_max);
+  ref_.ld = std::clamp(ref_.l+ref_.l_extra, l_min, ref_.l_max);
 }
 
 void WBRChassis::crawlController(void) {
@@ -373,6 +380,10 @@ void WBRChassis::stopController(void) {
   ref_.phid = fdb_.phi;
   ref_.phid_D1 = 0;
   ref_.l = 0.12f;
+
+  leg_controller_.psi_ppid.reset();
+  leg_controller_.psi_spid.reset();
+  leg_controller_.l_pid.reset();
 }
 
 // 跳跃控制
