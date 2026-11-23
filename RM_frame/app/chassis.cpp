@@ -490,6 +490,7 @@ WBRChassis::LegJacob_t WBRChassis::LegModel_t::legJacob(LegState_t state,
   jacob.invJ[0][1] = l * ((xe + x1) * cosf(theta) - (ye - y1) * sinf(theta)) / d1;
   jacob.invJ[1][0] = ((xe - x2) * sinf(theta) + (ye - y2) * cosf(theta)) / d2;
   jacob.invJ[1][1] = l * ((xe - x2) * cosf(theta) - (ye - y2) * sinf(theta)) / d2;
+  //TODO 奇异位置
 
   float det = jacob.invJ[0][0] * jacob.invJ[1][1] - jacob.invJ[0][1] * jacob.invJ[1][0];
   jacob.J[0][0] = jacob.invJ[1][1] / det;
