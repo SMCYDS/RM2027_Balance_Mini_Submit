@@ -111,7 +111,11 @@ void WBRChassis::locomotionController(void) {
     for (int j = 0; j < 10; j++) {
       locomotion_controller_.K[i][j] = locomotion_controller_.KK1[i][j] +
                                        locomotion_controller_.KK2[i][j] * fdb_.ll +
-                                       locomotion_controller_.KK3[i][j] * fdb_.lr;
+                                       locomotion_controller_.KK3[i][j] * fdb_.ll * fdb_.ll +
+                                       locomotion_controller_.KK4[i][j] * fdb_.lr +
+                                       locomotion_controller_.KK5[i][j] * fdb_.lr * fdb_.lr +
+                                       locomotion_controller_.KK6[i][j] * fdb_.lr * fdb_.ll;
+      ;
     }
   }
 
@@ -145,9 +149,17 @@ void WBRChassis::locomotionController(void) {
 // 腿部控制器
 void WBRChassis::legController(void) {
   // TODO 腿部控制器设计
+  float a = (0.5f*param_.m_b+leg_controller_.eta_l*param_.m_l);
+  float F_blg = a*param_.g;
+  float F_bli = a*(fdb_.l)* fdb_.phi_D1 * fdb_.s_D1/param_.R_l/2;
 
-  u_.F_bll = ;
-  u_.F_blr = ;
+  float F_l = leg_controller_.l_pid.calc(ref_.ld,fdb_.l);
+
+  ref_.psid_D1 = leg_controller_.psi_ppid.calc(ref_.psid, fdb_.psi);
+  float F_psi = leg_controller_.psi_spid.calc(ref_.psid_D1,fdb_.psi_D1);
+
+  u_.F_bll = F_psi+F_l+F_blg-F_bli;
+  u_.F_blr = -F_psi+F_l+F_blg+F_bli;
 }
 
 // 关节控制器
@@ -315,18 +327,21 @@ void WBRChassis::predictor(void) {
 // 处理目标状态
 void WBRChassis::handleRef(void) {
   // 目标状态处理
-  // TODO reference处理（限幅，限变化幅度）
+  // DONE reference处理（限幅，限变化幅度）
 
   ref_.xd[0] = ref_.sd;
-  ref_.xd[1] = std::clamp(ref_.sd_D1,-ref_.sd_D1_max,ref_.sd_D1_max);
+  ref_.xd[1] = std::clamp(ref_.sd_D1, -ref_.sd_D1_max, ref_.sd_D1_max);
   ref_.xd[2] = ref_.phid;
-  ref_.xd[3] = std::clamp(ref_.phid_D1,-ref_.wz_max,ref_.wz_max);
+  ref_.xd[3] = std::clamp(ref_.phid_D1, -ref_.wz_max, ref_.wz_max);
   ref_.xd[4] = 0;
   ref_.xd[5] = 0;
   ref_.xd[6] = 0;
   ref_.xd[7] = 0;
   ref_.xd[8] = 0;
   ref_.xd[9] = 0;
+
+  ref_.l = std::clamp(ref_.l+ref_.l_extra, ref_.l_min, l_max);
+  ref_.ld = ref_.l;
 }
 
 void WBRChassis::crawlController(void) {
@@ -465,11 +480,11 @@ WBRChassis::LegJacob_t WBRChassis::LegModel_t::legJacob(LegState_t state,
   jacob.invJ[1][0] = ((xe - x2) * sinf(theta) + (ye - y2) * cosf(theta)) / d2;
   jacob.invJ[1][1] = l * ((xe - x2) * cosf(theta) - (ye - y2) * sinf(theta)) / d2;
 
-  float det = jacob.invJ[0][0] * jacob.invJ[1][1] -jacob.invJ[0][1] * jacob.invJ[1][0];
-  jacob.J[0][0] = jacob.invJ[1][1]/det;
-  jacob.J[0][1] = -jacob.invJ[0][1]/det;
-  jacob.J[1][0] = -jacob.invJ[1][0]/det;
-  jacob.J[1][1] = jacob.invJ[0][0]/det;
+  float det = jacob.invJ[0][0] * jacob.invJ[1][1] - jacob.invJ[0][1] * jacob.invJ[1][0];
+  jacob.J[0][0] = jacob.invJ[1][1] / det;
+  jacob.J[0][1] = -jacob.invJ[0][1] / det;
+  jacob.J[1][0] = -jacob.invJ[1][0] / det;
+  jacob.J[1][1] = jacob.invJ[0][0] / det;
   //转置
   jacob.JT[0][0] = jacob.J[0][0];
   jacob.JT[0][1] = jacob.J[1][0];
