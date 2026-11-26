@@ -50,6 +50,10 @@ void WBRChassis::handle(void) {
   // 处理目标状态(设定目标X_d)
   handleRef();
   // 控制器
+  // 轮转速保护
+  if (sensor_.theta_wl_D1>=250||sensor_.theta_wr_D1>=250) {
+    stopController();
+  }
   // 停止状态，条件：STOP模式/开机等待IMU校准/等待轮电机反馈
   if (mode_ == WBRChassis::STOP || HAL_GetTick() < 4e3 || !wml_->connect_.check() ||
       !wmr_->connect_.check() || !jml1_->connect_.check() || !jml2_->connect_.check() ||
@@ -80,6 +84,14 @@ void WBRChassis::setJump(WBRChassis::JumpCmd_e cmd) {
   //   // 中止跳跃动作，进入常规控制状态
   //   jump_controller_.stage = JumpController_t::JumpStage_e::FINISH;
   // }
+}
+
+void WBRChassis::caliberate() {
+  float stda = param_.joint_reference_angle_deg;
+  param_.joint_encoder_offset_deg[0] += -sensor_.theta_bjl1*180/PI-(360-stda);
+  param_.joint_encoder_offset_deg[1] += sensor_.theta_bjl2*180/PI-stda;
+  param_.joint_encoder_offset_deg[2] += sensor_.theta_bjr1*180/PI-stda;
+  param_.joint_encoder_offset_deg[3] += -sensor_.theta_bjr2*180/PI-(360-stda);
 }
 
 // WBR控制器

@@ -73,10 +73,12 @@ void MX_FREERTOS_Init(void);
   * @brief  The application entry point.
   * @retval int
   */
+
+int mainStart=0;
 int main(void)
 {
   /* USER CODE BEGIN 1 */
-
+  mainStart++;
   /* USER CODE END 1 */
   
 
@@ -117,15 +119,15 @@ int main(void)
   MX_TIM6_Init();
   MX_IWDG_Init();
   /* USER CODE BEGIN 2 */
-
+  mainStart++;
   /* USER CODE END 2 */
 
   /* Call init function for freertos objects (in freertos.c) */
   MX_FREERTOS_Init(); 
-
+  mainStart++;
   /* Start scheduler */
   osKernelStart();
-  
+  mainStart++;
   /* We should never get here as control is now taken by the scheduler */
 
   /* Infinite loop */

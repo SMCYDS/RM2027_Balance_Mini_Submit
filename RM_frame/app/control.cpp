@@ -52,12 +52,12 @@ RCKey last_key;
 
 // 遥控器控制参数
 namespace rcctrl {
-const float chassis_speed_rate = 4.8e-3f;
+const float chassis_speed_rate = 7e-3f;
 const float chassis_rotate_rate = 8e-6f;
 const float leg_length_rate = 5e-7f;
 const float chassis_gyro_speed = -3.0f * PI;
 const float gimbal_rate = 6e-4f;
-const float chassis_yaw_speed_rate = 2e-6f;
+const float chassis_yaw_speed_rate = 1e-5f;
 } // namespace rcctrl
 
 // 控制初始化
@@ -166,6 +166,7 @@ void robotControl(void) {
   // 遥控器挡位左中右中
   else if (rc.switch_.l == RC::MID && rc.switch_.r == RC::MID) {
     chassis.mode_ = WBRChassis::STOP;
+    chassis.caliberate();
   }
   // 遥控器挡位左下右中
   else if (rc.switch_.l == RC::DOWN && rc.switch_.r == RC::MID) {
@@ -235,49 +236,31 @@ void boardLedHandle(void) {
 }
 
 void playStartUpMusic() {
-  uint16_t beat_time = 500;
+  uint16_t beat_time = 200;
   uint32_t t = HAL_GetTick() - boot_tick;
   if (t < 1 * beat_time) {
     buzzer.SetMusicNote(M1);
   } else if (t < 2 * beat_time) {
-    buzzer.SetMusicNote(M2);
+    buzzer.SetMusicNote(M3);
   } else if (t < 3 * beat_time) {
-    buzzer.SetMusicNote(M3);
-  } else if (t < 4 * beat_time) {
-    buzzer.SetMusicNote(M1);
-  } else if (t < 5 * beat_time) {
-    buzzer.SetMusicNote(M2);
-  } else if (t < 5.8 * beat_time) {
     buzzer.SetMusicNote(M5);
-  } else if (t < 6.0 * beat_time) {
-    buzzer.Mute();
-  } else if (t < 7 * beat_time) {
-    buzzer.SetMusicNote(M5);
-  } else if (t < 8 * beat_time) {
-    buzzer.Mute();
-  } else if (t < 9 * beat_time) {
-    buzzer.SetMusicNote(M3);
-  } else if (t < 9.5 * beat_time) {
+  } else if (t < 6 * beat_time) {
     buzzer.SetMusicNote(M6);
-  } else if (t < 9.75 * beat_time) {
-    buzzer.Mute();
-  } else if (t < 9.9 * beat_time) {
+  } else if (t < 8 * beat_time) {
+    buzzer.SetMusicNote(M5);
+  } else if (t < 9.5 * beat_time) {
     buzzer.SetMusicNote(M6);
   } else if (t < 10 * beat_time) {
     buzzer.Mute();
-  } else if (t < 10.9 * beat_time) {
-    buzzer.SetMusicNote(M6);
   } else if (t < 11 * beat_time) {
-    buzzer.Mute();
+    buzzer.SetMusicNote(M1);
   } else if (t < 12 * beat_time) {
-    buzzer.SetMusicNote(M6);
-  } else if (t < 12.9 * beat_time) {
-    buzzer.SetMusicNote(M5);
+    buzzer.SetMusicNote(M2);
   } else if (t < 13 * beat_time) {
-    buzzer.Mute();
+    buzzer.SetMusicNote(M2);
   } else if (t < 14 * beat_time) {
-    buzzer.SetMusicNote(M5);
-  } else if (t < 15 * beat_time) {
+    buzzer.SetMusicNote(M1);
+  } else if (t < 16 * beat_time) {
     buzzer.SetMusicNote(M3);
   } else {
     buzzer.Mute();
