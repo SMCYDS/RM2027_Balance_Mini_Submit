@@ -52,7 +52,7 @@ void WBRChassis::handle(void) {
   // 控制器
   // 轮转速保护
   if (sensor_.theta_wl_D1>=250||sensor_.theta_wr_D1>=250) {
-    stopController();
+    //限制轮速
   }
   // 停止状态，条件：STOP模式/开机等待IMU校准/等待轮电机反馈
   if (mode_ == WBRChassis::STOP || HAL_GetTick() < 4e3 || !wml_->connect_.check() ||
@@ -101,7 +101,7 @@ void WBRChassis::WBRController(void) {
   // 腿部控制器
   legController();
   // 跳跃控制器
-  // jumpController();
+  jumpController();
   // 腿部关节力矩控制(映射+关节限位)
   jointController();
 
@@ -163,7 +163,7 @@ void WBRChassis::legController(void) {
   // TODO 腿部控制器设计
   float a = (0.5f*param_.m_b+leg_controller_.eta_l*param_.m_l);
   float F_blg = a*param_.g;
-  float F_bli = a*(fdb_.l)* fdb_.phi_D1 * fdb_.s_D1/param_.R_l/2;
+  float F_bli = a*(fdb_.l)* fdb_.phi_D1 * fdb_.s_D1/param_.R_l;
 
   float F_l = leg_controller_.l_pid.calc(ref_.ld,fdb_.l);
 
@@ -358,9 +358,8 @@ void WBRChassis::handleRef(void) {
   ref_.xd[8] = 0;
   ref_.xd[9] = 0;
 
-  float l_min = param_.l_1d-param_.l_1u+ref_.limit_l_delta;
-  ref_.l = std::clamp(ref_.l, l_min, ref_.l_max);
-  ref_.ld = std::clamp(ref_.l+ref_.l_extra, l_min, ref_.l_max);
+  ref_.l = std::clamp(ref_.l, param_.l_min, param_.l_max);
+  ref_.ld = std::clamp(ref_.l+ref_.l_extra, param_.l_min, param_.l_max);
 }
 
 void WBRChassis::crawlController(void) {
@@ -399,6 +398,9 @@ void WBRChassis::stopController(void) {
 }
 
 // 跳跃控制
+namespace jpTolerance {
+const float l = 0.03f;const float phi = 0.05f;
+}
 void WBRChassis::jumpController(void) {
   // 非必做项
   if (jump_controller_.stage == JumpController_t::JumpStage_e::FINISH) {
@@ -406,18 +408,31 @@ void WBRChassis::jumpController(void) {
   }
   // 开始阶段
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::START) {
+    ref_.phid = fdb_.phi;//停转
+    if (fdb_.phi_D1<=jpTolerance::phi)
+    jump_controller_.stage = JumpController_t::JumpStage_e::SQUAT;
   }
   // 下蹲阶段
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::SQUAT) {
+    ref_.l = param_.l_min;
+    if (fabs(fdb_.l-ref_.l)<=jpTolerance::l) {
+      jump_controller_.stage = JumpController_t::JumpStage_e::JUMP;
+    }
   }
   // 起跳阶段
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::JUMP) {
   }
   // 收腿阶段
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::RECOVERY) {
+    ref_.l = param_.l_min;
+    // if ()
   }
   // 伸腿缓冲
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::STRETCH) {
+
+    //确保虚拟腿竖直对地
+    u_.T_bll = std::clamp(-jump_controller_.Kp_theta_l * fdb_.theta_ll - jump_controller_.Kd_theta_l * fdb_.theta_ll_D1,-jump_controller_.om_theta_l,jump_controller_.om_theta_l);
+    u_.T_blr = std::clamp(-jump_controller_.Kp_theta_l * fdb_.theta_lr - jump_controller_.Kd_theta_l * fdb_.theta_lr_D1,-jump_controller_.om_theta_l,jump_controller_.om_theta_l);
   }
 
   // 腿部支持力(覆盖legController中的腿部支持力)

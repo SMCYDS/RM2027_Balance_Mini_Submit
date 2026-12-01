@@ -58,6 +58,7 @@ const float leg_length_rate = 5e-7f;
 const float chassis_gyro_speed = -3.0f * PI;
 const float gimbal_rate = 6e-4f;
 const float chassis_yaw_speed_rate = 1e-5f;
+const float spin_yaw_speed_rate = 2.5e-5f;
 } // namespace rcctrl
 
 // 控制初始化
@@ -139,21 +140,39 @@ bool robotStartup(void) {
   return true;
 }
 
+
+
+
+
+
 // 机器人控制
+int lastl = -1,lastr=-1,lastJ=-1;
 void robotControl(void) {
   // TODO 档位控制
   // 遥控器挡位左上右上
   if (rc.switch_.l == RC::UP && rc.switch_.r == RC::UP) {
     chassis.mode_ = WBRChassis::DIRECT;
-    chassis.targetS_D1() = rc.channel_.r_col * rcctrl::chassis_speed_rate;
-    chassis.targetPhi() -= rc.channel_.l_row * rcctrl::chassis_yaw_speed_rate;
-    chassis.targetL() -= rc.channel_.dial_wheel * rcctrl::leg_length_rate;
+    if (chassis.jump_controller_.allowInput()) {
+      chassis.targetS_D1() = rc.channel_.r_col * rcctrl::chassis_speed_rate;
+      chassis.targetPhi() -= rc.channel_.l_row * rcctrl::chassis_yaw_speed_rate;
+      chassis.targetL() -= rc.channel_.dial_wheel * rcctrl::leg_length_rate;
+    }
+    if (rc.channel_.l_col<=-500) {
+      if (lastJ==-1) {
+        //跳跃模式
+        lastJ=1;
+        chassis.jump_controller_.stage=WBRChassis::JumpController_t::JumpStage_e::START;
+      }
+    }else {
+      lastJ = -1;
+    }
   }
   // --你可以在这个地方利用不同的遥控器挡位去开发不同的功能--
   // --例如跳跃，陀螺，爬行等等--
   // 遥控器挡位左中右上
-  else if (rc.switch_.l == RC::MID && rc.switch_.r == RC::UP) {
-    chassis.mode_ = WBRChassis::STOP;
+  else if (rc.switch_.l == RC::MID && rc.switch_.r == RC::UP) {//小陀螺
+    chassis.mode_ = WBRChassis::GYRO;
+    chassis.targetPhi() -= 660 * rcctrl::spin_yaw_speed_rate;
   }
   // 遥控器挡位左下右上
   else if (rc.switch_.l == RC::DOWN && rc.switch_.r == RC::UP) {
@@ -166,12 +185,14 @@ void robotControl(void) {
   // 遥控器挡位左中右中
   else if (rc.switch_.l == RC::MID && rc.switch_.r == RC::MID) {
     chassis.mode_ = WBRChassis::STOP;
-    chassis.caliberate();
+    // if (lastl!=rc.switch_.l||lastr!=rc.switch_.r) {
+      chassis.caliberate();
   }
   // 遥控器挡位左下右中
   else if (rc.switch_.l == RC::DOWN && rc.switch_.r == RC::MID) {
     chassis.mode_ = WBRChassis::STOP;
   }
+  lastl = rc.switch_.l,lastr = rc.switch_.r;
 }
 
 // 板载LED指示灯效果
@@ -236,36 +257,56 @@ void boardLedHandle(void) {
 }
 
 void playStartUpMusic() {
-  uint16_t beat_time = 200;
+  uint16_t beat_time = 300;
   uint32_t t = HAL_GetTick() - boot_tick;
   if (t < 1 * beat_time) {
-    buzzer.SetMusicNote(M1);
+    buzzer.SetMusicNote(M6);
   } else if (t < 2 * beat_time) {
-    buzzer.SetMusicNote(M3);
+    buzzer.SetMusicNote(H1);
   } else if (t < 3 * beat_time) {
-    buzzer.SetMusicNote(M5);
-  } else if (t < 6 * beat_time) {
+    buzzer.SetMusicNote(M5U);
+  } else if (t < 4 * beat_time) {
     buzzer.SetMusicNote(M6);
-  } else if (t < 8 * beat_time) {
-    buzzer.SetMusicNote(M5);
-  } else if (t < 9.5 * beat_time) {
-    buzzer.SetMusicNote(M6);
-  } else if (t < 10 * beat_time) {
-    buzzer.Mute();
-  } else if (t < 11 * beat_time) {
-    buzzer.SetMusicNote(M1);
-  } else if (t < 12 * beat_time) {
-    buzzer.SetMusicNote(M2);
-  } else if (t < 13 * beat_time) {
-    buzzer.SetMusicNote(M2);
-  } else if (t < 14 * beat_time) {
-    buzzer.SetMusicNote(M1);
-  } else if (t < 16 * beat_time) {
-    buzzer.SetMusicNote(M3);
-  } else {
+  }else {
     buzzer.Mute();
   }
 }
+// version familymart
+// void playStartUpMusic() {
+//   uint16_t beat_time = 250;
+//   uint32_t t = HAL_GetTick() - boot_tick;
+//   if (t < 1 * beat_time) {
+//     buzzer.SetMusicNote(M7);
+//   } else if (t < 2 * beat_time) {
+//     buzzer.SetMusicNote(M5);
+//   } else if (t < 3 * beat_time) {
+//     buzzer.SetMusicNote(M2);
+//   } else if (t < 4 * beat_time) {
+//     buzzer.SetMusicNote(M5);
+//   } else if (t < 5 * beat_time) {
+//     buzzer.SetMusicNote(M6);
+//   } else if (t < 6 * beat_time) {
+//     buzzer.SetMusicNote(H2);
+//   }  else if (t < 7 * beat_time) {
+//     buzzer.SetMusicNote(H2);
+//   } else if (t < 8 * beat_time) {
+//     buzzer.SetMusicNote(M6);
+//   } else if (t < 9 * beat_time) {
+//     buzzer.SetMusicNote(M7);
+//   } else if (t < 10 * beat_time) {
+//     buzzer.SetMusicNote(M6);
+//   } else if (t < 11 * beat_time) {
+//     buzzer.SetMusicNote(M2);
+//   } else if (t < 12 * beat_time) {
+//     buzzer.SetMusicNote(M5);
+//   } else {
+//     buzzer.Mute();
+//   }
+// }
+
+// }
+
+
 
 void boardBuzzerHandle() {
   if (HAL_GetTick() - boot_tick < 9000) {
