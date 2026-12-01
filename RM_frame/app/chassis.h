@@ -156,7 +156,7 @@ class WBRChassis {
     float phi, phi_D1;  // yaw/wz(x[2], x[3])
     // 腿部/机体θ/wy(x[4]~x[9])
     float theta_ll, theta_ll_D1, theta_ll_D2;
-    float theta_lr, theta_lr_D1, theta_ll_D2;
+    float theta_lr, theta_lr_D1, theta_lr_D2;
     float theta_b, theta_b_D1;
     float psi, psi_D1;  // roll
     float ll, lr, l;    // 腿长
