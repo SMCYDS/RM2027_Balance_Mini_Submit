@@ -137,6 +137,7 @@ void robotReset(void) {
 bool robotStartup(void) {
   // 初始化底盘
   chassis.mode_ = WBRChassis::DIRECT;
+  chassis.caliberate();
   return true;
 }
 

@@ -141,14 +141,17 @@ void WBRChassis::locomotionController(void) {
   }
 
   // 模型自适应力矩补偿
-  if (jump_controller_.stage == JumpController_t::JumpStage_e::FINISH) {
+  if (jump_controller_.allowInput()&&land_detect_.landed) {
     // 正常行驶
     locomotion_controller_.model_adapt.T_lwl =
         locomotion_controller_.model_adapt.k * (predictor_.theta_wl_D1_hat - sensor_.theta_wl_D1);
     locomotion_controller_.model_adapt.T_lwr =
         locomotion_controller_.model_adapt.k * (predictor_.theta_wr_D1_hat - sensor_.theta_wr_D1);
   } else {
-    // 跳跃中轮离地降速
+    //跳跃关闭lqr
+    for (int i=0;i<4;i++)locomotion_controller_.u[i]=0;
+    locomotion_controller_.model_adapt.T_lwl = .0f;
+    locomotion_controller_.model_adapt.T_lwr = .0f;
   }
 
   // 腿部力矩：运动控制器 + 自适应
@@ -158,20 +161,70 @@ void WBRChassis::locomotionController(void) {
   u_.T_blr = locomotion_controller_.u[3];
 }
 
+
 // 腿部控制器
 void WBRChassis::legController(void) {
   // TODO 腿部控制器设计
   float a = (0.5f*param_.m_b+leg_controller_.eta_l*param_.m_l);
   float F_blg = a*param_.g;
   float F_bli = a*(fdb_.l)* fdb_.phi_D1 * fdb_.s_D1/param_.R_l;
-
   float F_l = leg_controller_.l_pid.calc(ref_.ld,fdb_.l);
-
   ref_.psid_D1 = leg_controller_.psi_ppid.calc(ref_.psid, fdb_.psi);
   float F_psi = leg_controller_.psi_spid.calc(ref_.psid_D1,fdb_.psi_D1);
 
   u_.F_bll = F_psi+F_l+F_blg-F_bli;
   u_.F_blr = -F_psi+F_l+F_blg+F_bli;
+  //地面支持力估算
+  land_detect_.F_l = u_.F_bll * cosf(fdb_.theta_ll)
+                 + (param_.m_l+param_.m_w) * (param_.g - observer_.ll_D2 +imu_->azWorld());
+
+  land_detect_.F_r = u_.F_blr * cosf(fdb_.theta_lr)
+                   + (param_.m_l+param_.m_w) * (param_.g - observer_.lr_D2 +imu_->azWorld());
+
+  // 离地检测
+  bool this_land_l = land_detect_.land_l;
+  bool this_land_r = land_detect_.land_r;
+  if (land_detect_.land_l || jump_controller_.stage == JumpController_t::JumpStage_e::FINISH) {//非跳跃腾空/接地看支持力
+    this_land_l = (land_detect_.F_l > land_detect_.F_thres);
+  } else if (jump_controller_.stage != JumpController_t::JumpStage_e::RECOVERY) {//跳跃腾空看腿变化（避免Stretch造成误判）
+    this_land_l = (observer_.ll.p_D1.l_D1 < land_detect_.l_D1_thres);
+  }
+  if (land_detect_.land_r || jump_controller_.stage == JumpController_t::JumpStage_e::FINISH) {
+    this_land_r = (land_detect_.F_r > land_detect_.F_thres);
+  } else if (jump_controller_.stage != JumpController_t::JumpStage_e::RECOVERY) {
+    this_land_r = (observer_.lr.p_D1.l_D1 < land_detect_.l_D1_thres);
+  }
+
+  //连续监测
+  uint32_t now = HAL_GetTick();
+  land_detect_.confirm_contact(this_land_l, land_detect_.land_l,
+                  land_detect_.detecting_l, land_detect_.detect_tick_l,now);
+  land_detect_.confirm_contact(this_land_r, land_detect_.land_r,
+                  land_detect_.detecting_r, land_detect_.detect_tick_r,now);
+
+  bool ttland = land_detect_.land_l && land_detect_.land_r;
+  if (ttland!=land_detect_.landed) {
+    if (ttland) {
+      //落地检测
+
+    }else {
+      //离地检测
+    }
+  }
+  land_detect_.landed = ttland;
+  if (!land_detect_.landed) {
+    //空中飞行
+    ref_.sd = fdb_.s;
+    ref_.phid = fdb_.phi;
+  }
+
+  //离地处理
+  // if (!land_detect_.land_l) {
+  //   u_.F_bll = 0;
+  // }
+  // if (!land_detect_.land_r) {
+  //   u_.F_blr = 0;
+  // }
 }
 
 // 关节控制器
@@ -245,8 +298,8 @@ void WBRChassis::observer(void) {
       observer_.Jr.J[1][0] * sensor_.theta_bjr1_D1 + observer_.Jr.J[1][1] * sensor_.theta_bjr2_D1;
 
   // 地面支持力估计
-  observer_.ll_D2 = observer_.ll_D2_filter.update(observer_.ll.p_D1.l_D1 - observer_.last_ll_D1);
-  observer_.lr_D2 = observer_.lr_D2_filter.update(observer_.lr.p_D1.l_D1 - observer_.last_lr_D1);
+  observer_.ll_D2 = observer_.ll_D2_filter.update((observer_.ll.p_D1.l_D1 - observer_.last_ll_D1)/param_.ctrl_dt);
+  observer_.lr_D2 = observer_.lr_D2_filter.update((observer_.lr.p_D1.l_D1 - observer_.last_lr_D1)/param_.ctrl_dt);
   observer_.last_ll_D1 = observer_.ll.p_D1.l_D1;
   observer_.last_lr_D1 = observer_.lr.p_D1.l_D1;
 
@@ -257,8 +310,10 @@ void WBRChassis::observer(void) {
   fdb_.phi_D1 = sensor_.phi_D1;
   fdb_.theta_ll = sensor_.theta_b + observer_.ll.p.theta;
   fdb_.theta_ll_D1 = sensor_.theta_b_D1 + observer_.ll.p_D1.theta_D1;
+
   fdb_.theta_lr = sensor_.theta_b + observer_.lr.p.theta;
   fdb_.theta_lr_D1 = sensor_.theta_b_D1 + observer_.lr.p_D1.theta_D1;
+
   fdb_.theta_b = sensor_.theta_b;
   fdb_.theta_b_D1 = sensor_.theta_b_D1;
   fdb_.psi = sensor_.psi;
@@ -344,7 +399,7 @@ void WBRChassis::handleRef(void) {
 
   ref_.sd_D1 = std::clamp(
     ref_.sd_D1, -ref_.sd_D1_max, ref_.sd_D1_max);
-  ref_.sd += ref_.sd_D1 * ref_.dt;
+  ref_.sd += ref_.sd_D1 * param_.ctrl_dt;
   // 随后限制 ref_.sd 与 fdb_.s 的偏差
 
   ref_.xd[0] = ref_.sd;
@@ -392,6 +447,10 @@ void WBRChassis::stopController(void) {
   ref_.phid_D1 = 0;
   ref_.l = 0.12f;
 
+  // 停机期间没有连续检测，重启后必须重新累计确认时间。
+  land_detect_.detecting_l = false;
+  land_detect_.detecting_r = false;
+
   leg_controller_.psi_ppid.reset();
   leg_controller_.psi_spid.reset();
   leg_controller_.l_pid.reset();
@@ -421,6 +480,11 @@ void WBRChassis::jumpController(void) {
   }
   // 起跳阶段
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::JUMP) {
+    u_.F_bll +=25.0f;//todo
+    u_.F_blr +=25.0f;
+    if (!land_detect_.landed) {
+      u_.F_bll = u_.F_blr =0.0f; jump_controller_.stage = JumpController_t::JumpStage_e::RECOVERY;
+    }
   }
   // 收腿阶段
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::RECOVERY) {
@@ -436,8 +500,7 @@ void WBRChassis::jumpController(void) {
   }
 
   // 腿部支持力(覆盖legController中的腿部支持力)
-  // u_.F_bll =;
-  // u_.F_blr =;
+
 }
 
 WBRChassis::LegState_t WBRChassis::LegModel_t::legFkine(LegState::q_t q,

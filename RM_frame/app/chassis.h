@@ -130,7 +130,6 @@ class WBRChassis {
 
   // 工作状态
   Mode_e mode_;
-
   // 目标状态
   struct Ref_t {
     float xd[10];          // 状态向量
@@ -142,7 +141,6 @@ class WBRChassis {
 
     float vx, vy, wz;            // 全向移动目标速度(FOLLOW,GYRO)
     float delta_phi, extra_phi;  // 跟随/附加phi角度(rad)
-    float dt = 0.001;
 
     float sd_D1_max = 0.8f;
     float wz_max = 3.f * PI;
@@ -155,8 +153,8 @@ class WBRChassis {
     float s, s_D1;      // 位移/速度(x[0], x[1])
     float phi, phi_D1;  // yaw/wz(x[2], x[3])
     // 腿部/机体θ/wy(x[4]~x[9])
-    float theta_ll, theta_ll_D1, theta_ll_D2;
-    float theta_lr, theta_lr_D1, theta_lr_D2;
+    float theta_ll, theta_ll_D1;
+    float theta_lr, theta_lr_D1;
     float theta_b, theta_b_D1;
     float psi, psi_D1;  // roll
     float ll, lr, l;    // 腿长
@@ -188,10 +186,12 @@ class WBRChassis {
     float psi, psi_D1;
   } sensor_;
 
+
   // 机器人参数
   struct Param_t {
     //g
     float g = 9.8;
+    const float ctrl_dt = 0.001f;
     //轮参数
     float R_w = 35e-3f;     // 轮半径-m
     float R_l = 153.3e-3f;  // 1/2轮距-m
@@ -326,7 +326,7 @@ class WBRChassis {
     float KK4[4][10] = {
       3.40,3.83,-0.74,-0.35,10.24,1.12,-14.67,-3.48,0.74,0.23,
       -3.87,-5.18,6.29,0.72,-0.81,-1.40,-18.92,-3.27,2.36,0.56,
-      -7.54,-9.60,3.77,0.47,-7.w89,-1.75,-17.21,-2.52,0.98,0.19,
+      -7.54,-9.60,3.77,0.47,-7.89,-1.75,-17.21,-2.52,0.98,0.19,
       5.90,7.73,-4.36,-0.54,5.84,1.49,14.84,2.06,-1.21,-0.25,
       };
     float KK5[4][10] = {
@@ -356,9 +356,9 @@ class WBRChassis {
 
   // 腿部控制器
   struct LegController_t {
-    PID psi_ppid = PID(15, 0, 90, 0, 4, 0.25);  // roll position pid
-    PID psi_spid = PID(4.5, 0.5, 0, 0, 5, 1);     // roll speed pid
-    PID l_pid = PID(500, 0, 5000, 30, 10, 0.2);  // 平均腿长pid
+    PID psi_ppid = PID(300, 0, 1500, 0, 4, 0.25);  // roll position pid
+    PID psi_spid = PID(6, 0.5, 0, 0, 5, 1);     // roll speed pid
+    PID l_pid = PID(1000, 0, 5000, 30, 10, 0.2);  // 平均腿长pid
 
     float eta_l = 0.22f;  // 腿部质量比例(根据质心位置函数和功能关系得到)
     //
@@ -393,6 +393,31 @@ class WBRChassis {
 
     float F_l;  // leg support force(N)
   } jump_controller_;
+
+  //离地检测
+  struct land_detect {
+    bool land_l = false,land_r = false,landed = false;
+    float F_thres = 11.0f;//todo
+    float l_D1_thres = -0.2f;
+    float F_l = 0.0f,F_r = 0.0f;
+
+    // 左右腿分别计时，避免一侧的状态变化干扰另一侧。
+    uint32_t detect_tick_l = 0,detect_tick_r = 0;
+    bool detecting_l = false,detecting_r = false;
+
+    void confirm_contact(bool this_land, bool& landed, bool& detecting,
+                               uint32_t& detect_tick,uint32_t now){
+      if (this_land == landed) {
+        detecting = false;
+      } else if (!detecting) {
+        detecting = true;
+        detect_tick = now;
+      } else if (now - detect_tick >= 5) {
+        landed = this_land;
+        detecting = false;
+      }
+    };
+  } land_detect_ ;
 
   // 观测器(传感器数据->状态量)
   struct Observer {
