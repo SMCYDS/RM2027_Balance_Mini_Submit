@@ -52,7 +52,7 @@ RCKey last_key;
 
 // 遥控器控制参数
 namespace rcctrl {
-const float chassis_speed_rate = 7e-3f;
+const float chassis_speed_rate = 5e-3f;
 const float chassis_rotate_rate = 8e-6f;
 const float leg_length_rate = 5e-7f;
 const float chassis_gyro_speed = -3.0f * PI;
@@ -159,7 +159,7 @@ void robotControl(void) {
       chassis.targetL() -= rc.channel_.dial_wheel * rcctrl::leg_length_rate;
     }
     if (rc.channel_.l_col<=-500) {
-      if (lastJ==-1) {
+      if (lastJ == -1 && chassis.jump_controller_.stage == WBRChassis::JumpController_t::JumpStage_e::FINISH) {
         //跳跃模式
         lastJ=1;
         chassis.jump_controller_.stage=WBRChassis::JumpController_t::JumpStage_e::START;

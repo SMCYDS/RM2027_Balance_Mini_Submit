@@ -51,7 +51,7 @@ void WBRChassis::handle(void) {
   handleRef();
   // 控制器
   // 轮转速保护
-  if (sensor_.theta_wl_D1>=250||sensor_.theta_wr_D1>=250) {
+  if (sensor_.theta_wl_D1 >= 250 || sensor_.theta_wr_D1 >= 250) {
     //限制轮速
   }
   // 停止状态，条件：STOP模式/开机等待IMU校准/等待轮电机反馈
@@ -88,10 +88,10 @@ void WBRChassis::setJump(WBRChassis::JumpCmd_e cmd) {
 
 void WBRChassis::caliberate() {
   float stda = param_.joint_reference_angle_deg;
-  param_.joint_encoder_offset_deg[0] += -sensor_.theta_bjl1*180/PI-(360-stda);
-  param_.joint_encoder_offset_deg[1] += sensor_.theta_bjl2*180/PI-stda;
-  param_.joint_encoder_offset_deg[2] += sensor_.theta_bjr1*180/PI-stda;
-  param_.joint_encoder_offset_deg[3] += -sensor_.theta_bjr2*180/PI-(360-stda);
+  param_.joint_encoder_offset_deg[0] += -sensor_.theta_bjl1 * 180 / PI - (360 - stda);
+  param_.joint_encoder_offset_deg[1] += sensor_.theta_bjl2 * 180 / PI - stda;
+  param_.joint_encoder_offset_deg[2] += sensor_.theta_bjr1 * 180 / PI - stda;
+  param_.joint_encoder_offset_deg[3] += -sensor_.theta_bjr2 * 180 / PI - (360 - stda);
 }
 
 // WBR控制器
@@ -141,7 +141,7 @@ void WBRChassis::locomotionController(void) {
   }
 
   // 模型自适应力矩补偿
-  if (jump_controller_.allowInput()&&land_detect_.landed) {
+  if (jump_controller_.allowLQR() && land_detect_.landed) {
     // 正常行驶
     locomotion_controller_.model_adapt.T_lwl =
         locomotion_controller_.model_adapt.k * (predictor_.theta_wl_D1_hat - sensor_.theta_wl_D1);
@@ -149,7 +149,7 @@ void WBRChassis::locomotionController(void) {
         locomotion_controller_.model_adapt.k * (predictor_.theta_wr_D1_hat - sensor_.theta_wr_D1);
   } else {
     //跳跃关闭lqr
-    for (int i=0;i<4;i++)locomotion_controller_.u[i]=0;
+    for (int i = 0; i < 4; i++) locomotion_controller_.u[i] = 0;
     locomotion_controller_.model_adapt.T_lwl = .0f;
     locomotion_controller_.model_adapt.T_lwr = .0f;
   }
@@ -161,54 +161,68 @@ void WBRChassis::locomotionController(void) {
   u_.T_blr = locomotion_controller_.u[3];
 }
 
-
 // 腿部控制器
 void WBRChassis::legController(void) {
   // TODO 腿部控制器设计
-  float a = (0.5f*param_.m_b+leg_controller_.eta_l*param_.m_l);
-  float F_blg = a*param_.g;
-  float F_bli = a*(fdb_.l)* fdb_.phi_D1 * fdb_.s_D1/param_.R_l;
-  float F_l = leg_controller_.l_pid.calc(ref_.ld,fdb_.l);
-  ref_.psid_D1 = leg_controller_.psi_ppid.calc(ref_.psid, fdb_.psi);
-  float F_psi = leg_controller_.psi_spid.calc(ref_.psid_D1,fdb_.psi_D1);
+  float a = (0.5f * param_.m_b + leg_controller_.eta_l * param_.m_l);
+  float F_blg = a * param_.g;
+  float F_bli = a * (fdb_.l) * fdb_.phi_D1 * fdb_.s_D1 / param_.R_l;
+  // float F_l =land_detect_.landed? leg_controller_.l_pid.calc(ref_.ld,fdb_.l): jump_controller_.l_pid_air.calc(ref_.ld,fdb_.l);
+  float F_l = 0;
 
-  u_.F_bll = F_psi+F_l+F_blg-F_bli;
-  u_.F_blr = -F_psi+F_l+F_blg+F_bli;
+    F_l = leg_controller_.l_pid.calc(ref_.ld, fdb_.l);
+    ref_.psid_D1 = leg_controller_.psi_ppid.calc(ref_.psid, fdb_.psi);
+    float F_psi = leg_controller_.psi_spid.calc(ref_.psid_D1, fdb_.psi_D1);
+
+    u_.F_bll = F_l - F_bli + F_blg + F_psi;
+    u_.F_blr = F_l + F_bli + F_blg - F_psi;
+
   //地面支持力估算
-  land_detect_.F_l = u_.F_bll * cosf(fdb_.theta_ll)
-                 + (param_.m_l+param_.m_w) * (param_.g - observer_.ll_D2 +imu_->azWorld());
+  land_detect_.F_l = u_.F_bll * cosf(fdb_.theta_ll) +
+                     (param_.m_l + param_.m_w) * (param_.g - observer_.ll_D2 + imu_->azWorld());
 
-  land_detect_.F_r = u_.F_blr * cosf(fdb_.theta_lr)
-                   + (param_.m_l+param_.m_w) * (param_.g - observer_.lr_D2 +imu_->azWorld());
+  land_detect_.F_r = u_.F_blr * cosf(fdb_.theta_lr) +
+                     (param_.m_l + param_.m_w) * (param_.g - observer_.lr_D2 + imu_->azWorld());
 
   // 离地检测
   bool this_land_l = land_detect_.land_l;
   bool this_land_r = land_detect_.land_r;
-  if (land_detect_.land_l || jump_controller_.stage == JumpController_t::JumpStage_e::FINISH) {//非跳跃腾空/接地看支持力
+  // if (land_detect_.land_l ||
+  //     jump_controller_.stage == JumpController_t::JumpStage_e::FINISH) {  //非跳跃腾空/接地看支持力
+  //   this_land_l = (land_detect_.F_l > land_detect_.F_thres);
+  // } else if (jump_controller_.stage !=
+  //            JumpController_t::JumpStage_e::RECOVERY) {  //跳跃腾空看腿变化（避免Stretch造成误判）
+  //   this_land_l = (observer_.ll.p_D1.l_D1 < land_detect_.l_D1_thres);
+  // }
+  // if (land_detect_.land_r || jump_controller_.stage == JumpController_t::JumpStage_e::FINISH) {
+  //   this_land_r = (land_detect_.F_r > land_detect_.F_thres);
+  // } else if (jump_controller_.stage != JumpController_t::JumpStage_e::RECOVERY) {
+  //   this_land_r = (observer_.lr.p_D1.l_D1 < land_detect_.l_D1_thres);
+  // }
+  if (jump_controller_.stage != JumpController_t::JumpStage_e::SQUAT) {
     this_land_l = (land_detect_.F_l > land_detect_.F_thres);
-  } else if (jump_controller_.stage != JumpController_t::JumpStage_e::RECOVERY) {//跳跃腾空看腿变化（避免Stretch造成误判）
-    this_land_l = (observer_.ll.p_D1.l_D1 < land_detect_.l_D1_thres);
-  }
-  if (land_detect_.land_r || jump_controller_.stage == JumpController_t::JumpStage_e::FINISH) {
     this_land_r = (land_detect_.F_r > land_detect_.F_thres);
-  } else if (jump_controller_.stage != JumpController_t::JumpStage_e::RECOVERY) {
-    this_land_r = (observer_.lr.p_D1.l_D1 < land_detect_.l_D1_thres);
   }
+
+
 
   //连续监测
   uint32_t now = HAL_GetTick();
-  land_detect_.confirm_contact(this_land_l, land_detect_.land_l,
-                  land_detect_.detecting_l, land_detect_.detect_tick_l,now);
-  land_detect_.confirm_contact(this_land_r, land_detect_.land_r,
-                  land_detect_.detecting_r, land_detect_.detect_tick_r,now);
+  land_detect_.confirm_contact(this_land_l, land_detect_.land_l, land_detect_.detecting_l,
+                               land_detect_.detect_tick_l, now);
+  land_detect_.confirm_contact(this_land_r, land_detect_.land_r, land_detect_.detecting_r,
+                               land_detect_.detect_tick_r, now);
 
   bool ttland = land_detect_.land_l && land_detect_.land_r;
-  if (ttland!=land_detect_.landed) {
+  if (ttland != land_detect_.landed) {
     if (ttland) {
-      //落地检测
+      //落地
+      leg_controller_.l_pid.reset();
+      leg_controller_.psi_ppid.reset();
+      leg_controller_.psi_spid.reset();
+    } else {
+      //离地
 
-    }else {
-      //离地检测
     }
   }
   land_detect_.landed = ttland;
@@ -216,6 +230,18 @@ void WBRChassis::legController(void) {
     //空中飞行
     ref_.sd = fdb_.s;
     ref_.phid = fdb_.phi;
+
+    u_.T_bll = std::clamp(-jump_controller_.Kp_theta_l * fdb_.theta_ll -
+                              jump_controller_.Kd_theta_l * fdb_.theta_ll_D1,
+                          -jump_controller_.om_theta_l, jump_controller_.om_theta_l);
+    u_.T_blr = std::clamp(-jump_controller_.Kp_theta_l * fdb_.theta_lr -
+                              jump_controller_.Kd_theta_l * fdb_.theta_lr_D1,
+                          -jump_controller_.om_theta_l, jump_controller_.om_theta_l);
+      u_.F_bll = jump_controller_.Kp_F_l * (ref_.l - observer_.ll.p.l) -
+                 jump_controller_.Kd_F_l * observer_.ll.p_D1.l_D1;  //PD控制器
+      u_.F_blr = jump_controller_.Kp_F_l * (ref_.l - observer_.lr.p.l) -
+                 jump_controller_.Kd_F_l * observer_.lr.p_D1.l_D1;  //PD控制
+
   }
 
   //离地处理
@@ -298,8 +324,10 @@ void WBRChassis::observer(void) {
       observer_.Jr.J[1][0] * sensor_.theta_bjr1_D1 + observer_.Jr.J[1][1] * sensor_.theta_bjr2_D1;
 
   // 地面支持力估计
-  observer_.ll_D2 = observer_.ll_D2_filter.update((observer_.ll.p_D1.l_D1 - observer_.last_ll_D1)/param_.ctrl_dt);
-  observer_.lr_D2 = observer_.lr_D2_filter.update((observer_.lr.p_D1.l_D1 - observer_.last_lr_D1)/param_.ctrl_dt);
+  observer_.ll_D2 = observer_.ll_D2_filter.update((observer_.ll.p_D1.l_D1 - observer_.last_ll_D1) /
+                                                  param_.ctrl_dt);
+  observer_.lr_D2 = observer_.lr_D2_filter.update((observer_.lr.p_D1.l_D1 - observer_.last_lr_D1) /
+                                                  param_.ctrl_dt);
   observer_.last_ll_D1 = observer_.ll.p_D1.l_D1;
   observer_.last_lr_D1 = observer_.lr.p_D1.l_D1;
 
@@ -397,13 +425,13 @@ void WBRChassis::handleRef(void) {
   // DONE reference处理（限幅，限变化幅度）
   // 注：要求AI辅助检查自写代码之后发现有以下问题：(1)sd未累加 (2)l的限幅有误 现已修改
 
-  ref_.sd_D1 = std::clamp(
-    ref_.sd_D1, -ref_.sd_D1_max, ref_.sd_D1_max);
+  ref_.sd_D1 = std::clamp(ref_.sd_D1, -ref_.sd_D1_max, ref_.sd_D1_max);
   ref_.sd += ref_.sd_D1 * param_.ctrl_dt;
   // 随后限制 ref_.sd 与 fdb_.s 的偏差
 
   ref_.xd[0] = ref_.sd;
-  ref_.xd[1] = ref_.sd_D1;
+  // ref_.xd[0] = fdb_.s;
+  ref_.xd[1] = math::limit(ref_.sd_D1,fdb_.s_D1-0.5f,fdb_.s_D1+0.5f);
   ref_.xd[2] = ref_.phid;
   ref_.xd[3] = std::clamp(ref_.phid_D1, -ref_.wz_max, ref_.wz_max);
   ref_.xd[4] = 0;
@@ -414,7 +442,7 @@ void WBRChassis::handleRef(void) {
   ref_.xd[9] = 0;
 
   ref_.l = std::clamp(ref_.l, param_.l_min, param_.l_max);
-  ref_.ld = std::clamp(ref_.l+ref_.l_extra, param_.l_min, param_.l_max);
+  ref_.ld = std::clamp(ref_.l + ref_.l_extra, param_.l_min, param_.l_max);
 }
 
 void WBRChassis::crawlController(void) {
@@ -458,49 +486,70 @@ void WBRChassis::stopController(void) {
 
 // 跳跃控制
 namespace jpTolerance {
-const float l = 0.03f;const float phi = 0.05f;
-}
+
+const float l = 0.015f;
+const float phi = 0.05f;
+
+}  // namespace jpTolerance
 void WBRChassis::jumpController(void) {
+  uint32_t tnow = HAL_GetTick();
   // 非必做项
   if (jump_controller_.stage == JumpController_t::JumpStage_e::FINISH) {
+    jump_controller_.l_mem = -1.0f;
     return;
   }
   // 开始阶段
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::START) {
-    ref_.phid = fdb_.phi;//停转
-    if (fdb_.phi_D1<=jpTolerance::phi)
-    jump_controller_.stage = JumpController_t::JumpStage_e::SQUAT;
+    ref_.phid = fdb_.phi;  //停转
+    jump_controller_.l_mem = ref_.l;
+    if (fabs(fdb_.phi_D1) <= jpTolerance::phi) {
+      jump_controller_.stage = JumpController_t::JumpStage_e::SQUAT;
+      jump_controller_.jt_tick = tnow;
+    }
+
   }
   // 下蹲阶段
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::SQUAT) {
     ref_.l = param_.l_min;
-    if (fabs(fdb_.l-ref_.l)<=jpTolerance::l) {
+    if (fabs(fdb_.l - ref_.l) <= jpTolerance::l) {//|| tnow - jump_controller_.jt_tick >= jump_controller_.squat_ticks
       jump_controller_.stage = JumpController_t::JumpStage_e::JUMP;
+      jump_controller_.jt_tick = 0;
     }
   }
   // 起跳阶段
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::JUMP) {
-    u_.F_bll +=25.0f;//todo
-    u_.F_blr +=25.0f;
-    if (!land_detect_.landed) {
-      u_.F_bll = u_.F_blr =0.0f; jump_controller_.stage = JumpController_t::JumpStage_e::RECOVERY;
+    ref_.l = param_.l_max;
+    u_.F_bll += 55.0f;
+    u_.F_blr += 55.0f;
+    if (!land_detect_.landed) {//&&fdb_.l>=jump_controller_.l_jump_thres
+      u_.F_bll = u_.F_blr = 0.0f;
+      jump_controller_.stage = JumpController_t::JumpStage_e::RECOVERY;
+      jump_controller_.jt_tick = tnow;
+      ref_.l = param_.l_min;
     }
   }
   // 收腿阶段
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::RECOVERY) {
-    ref_.l = param_.l_min;
-    // if ()
+
+
+    if (tnow - jump_controller_.jt_tick >= jump_controller_.recovery_ticks) {
+      jump_controller_.stage = JumpController_t::JumpStage_e::STRETCH;
+      ref_.l = 0.13;
+    }
+
   }
   // 伸腿缓冲
   else if (jump_controller_.stage == JumpController_t::JumpStage_e::STRETCH) {
 
     //确保虚拟腿竖直对地
-    u_.T_bll = std::clamp(-jump_controller_.Kp_theta_l * fdb_.theta_ll - jump_controller_.Kd_theta_l * fdb_.theta_ll_D1,-jump_controller_.om_theta_l,jump_controller_.om_theta_l);
-    u_.T_blr = std::clamp(-jump_controller_.Kp_theta_l * fdb_.theta_lr - jump_controller_.Kd_theta_l * fdb_.theta_lr_D1,-jump_controller_.om_theta_l,jump_controller_.om_theta_l);
+
+    if (land_detect_.landed) {
+      ref_.l = jump_controller_.l_mem;
+      jump_controller_.stage = JumpController_t::JumpStage_e::FINISH;
+    }
   }
 
   // 腿部支持力(覆盖legController中的腿部支持力)
-
 }
 
 WBRChassis::LegState_t WBRChassis::LegModel_t::legFkine(LegState::q_t q,
